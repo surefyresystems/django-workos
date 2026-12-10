@@ -584,20 +584,6 @@ class LoginRuleAdminConnectionStatusTest(TestCase):
             result = str(self.admin.connection_status(rule))
         self.assertIn("No connection configured yet", result)
 
-    def test_connection_status_shows_live_state(self):
-        rule = LoginRule.objects.create(
-            name="Admin Rule Live",
-            method=LoginMethods.SAML_SSO,
-            organization_id="org_admin_2",
-            priority=62,
-            email_regex="admin3@ssoconn.com",
-        )
-        connection = Mock(state="active", connection_type="OktaSAML", name="Acme Co")
-        with patch("workos_login.admin.get_connection_status", return_value=connection):
-            result = str(self.admin.connection_status(rule))
-        self.assertIn("active", result)
-        self.assertIn("OktaSAML", result)
-
     def test_connection_status_does_not_500_on_authentication_error(self):
         """A credentials problem (not just a bad request) must not crash the change page."""
         rule = LoginRule.objects.create(

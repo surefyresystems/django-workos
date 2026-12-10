@@ -38,8 +38,8 @@ class LoginRuleAdmin(admin.ModelAdmin):
         if obj and obj.method == LoginMethods.USERNAME:
             general.append("require_validated_email")
 
-        sso = ["connection_id", "organization_id", "connection_status", "saved_attributes",
-               "jit_creation_type", "jit_groups", "portal_link",
+        sso = ["connection_id", "organization_id", "saved_attributes",
+               "jit_creation_type", "jit_groups", "portal_link", "connection_status",
                "auto_update", "sso_logout_method", "custom_logout_url"]
 
         return (
@@ -75,10 +75,8 @@ class LoginRuleAdmin(admin.ModelAdmin):
             return _("Unable to fetch connection status from WorkOS.")
         if not connection:
             return _("No connection configured yet.")
-        return format_html(
-            "State: {}<br>Type: {}<br>Name: {}",
-            connection.state, connection.connection_type, connection.name,
-        )
+        # state is a ConnectionState enum for known values, or a plain string otherwise
+        return str(getattr(connection.state, "value", connection.state))
 
 class UserLoginAdmin(admin.ModelAdmin):
     list_display = ("user", "user_email", "rule")
