@@ -10,9 +10,12 @@ from django.urls import reverse
 from django.core import mail
 from django.utils import timezone
 
+from workos_login.admin import LoginRuleAdmin
 from workos_login.models import LoginRule, LoginMethods, UserLogin, LogoutMethods
 from workos_login.exceptions import EmailVerificationError
 import workos
+from workos import AuthenticationError, BadRequestError
+from django.contrib import admin as django_admin
 
 from workos_login.utils import (
     jit_create_user,
@@ -29,7 +32,7 @@ from workos_login.forms import EmailVerificationForm
 @dataclass
 class MockProfile:
     profile: dict
-    def dict(self):
+    def to_dict(self):
         return self.profile
 
 def get_profile_and_token(code, **profile_attrs):
@@ -458,3 +461,55 @@ class WorkosLogoutViewTest(TestCase):
 
         self.assertEqual(response.status_code, 302)
         self.assertEqual(response.url, custom_url)
+
+
+class LoginRuleAdminConnectionStatusTest(TestCase):
+    def setUp(self):
+        self.admin = LoginRuleAdmin(LoginRule, django_admin.site)
+
+    def test_connection_status_unavailable_without_ids(self):
+        rule = LoginRule.objects.create(
+            name="Unconfigured Admin Rule",
+            method=LoginMethods.USERNAME,
+            priority=60,
+            email_regex="admin1@ssoconn.com",
+        )
+        result = str(self.admin.connection_status(rule))
+        self.assertIn("Only available", result)
+
+    def test_connection_status_shows_no_connection_configured(self):
+        rule = LoginRule.objects.create(
+            name="Admin Rule No Connection",
+            method=LoginMethods.SAML_SSO,
+            organization_id="org_admin_1",
+            priority=61,
+            email_regex="admin2@ssoconn.com",
+        )
+        with patch("workos_login.admin.get_connection_status", return_value=None):
+            result = str(self.admin.connection_status(rule))
+        self.assertIn("No connection configured yet", result)
+
+    def test_connection_status_does_not_500_on_authentication_error(self):
+        """A credentials problem (not just a bad request) must not crash the change page."""
+        rule = LoginRule.objects.create(
+            name="Admin Rule Auth Error",
+            method=LoginMethods.SAML_SSO,
+            organization_id="org_admin_3",
+            priority=63,
+            email_regex="admin4@ssoconn.com",
+        )
+        with patch("workos_login.admin.get_connection_status", side_effect=AuthenticationError("bad key")):
+            result = str(self.admin.connection_status(rule))
+        self.assertIn("Unable to fetch connection status", result)
+
+    def test_portal_link_does_not_500_on_authentication_error(self):
+        rule = LoginRule.objects.create(
+            name="Admin Rule Portal Auth Error",
+            method=LoginMethods.SAML_SSO,
+            organization_id="org_admin_4",
+            priority=64,
+            email_regex="admin5@ssoconn.com",
+        )
+        with patch("workos_login.admin.get_portal_link", side_effect=AuthenticationError("bad key")):
+            result = str(self.admin.portal_link(rule))
+        self.assertIn("Unable to generate a portal link", result)

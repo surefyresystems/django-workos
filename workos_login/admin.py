@@ -1,12 +1,11 @@
 from django.utils.html import format_html
-from workos.exceptions import BadRequestException
+from workos import BadRequestError, TransportError, WorkOSError
 from django.utils.translation import gettext_lazy as _
-import copy
 from workos_login.models import LoginRule, UserLogin, LoginMethods, LogoutMethods
 
 from django.contrib import admin
 from django import forms
-from workos import client as workos_client
+from workos_login.connections import get_connection_status, get_portal_link
 from workos_login.utils import has_sandbox_credentials
 
 
@@ -28,31 +27,27 @@ class LoginRuleAdmin(admin.ModelAdmin):
     form = LoginRuleAdminForm
     list_display = ("name", "priority", "method")
     filter_horizontal = ("jit_groups",)
-    readonly_fields = ('portal_link',)
-    fieldsets = (
-        (None, {
-            'fields': ('name', 'method', 'priority')
-        }),
-        ('Users this rule applies to', {
-            'fields': ('email_regex', 'lookup_attributes',)
-        }),
-        ('SSO Options', {
-            'fields': ('connection_id', 'organization_id', 'saved_attributes', 'jit_creation_type', 'jit_groups', 'portal_link', 'auto_update', 'sso_logout_method', 'custom_logout_url')
-        }),
-        ('MFA Options', {
-            'fields': ('totp_organization_name',)
-        }),
-    )
+    readonly_fields = ('portal_link', 'connection_status')
 
-    def get_fieldsets(self, request, obj=None, *args, **kwargs):
-        fieldset = copy.deepcopy(super().get_fieldsets(request, obj))
+    def get_fieldsets(self, request, obj=None):
+        general = ["name", "method", "priority"]
         # If there are no sandbox credentials - leave the default of production only
         if has_sandbox_credentials():
-            fieldset[0][1]["fields"] += ("environment",)
+            general.append("environment")
         # Only show email validation option for username/password rules
         if obj and obj.method == LoginMethods.USERNAME:
-            fieldset[0][1]["fields"] += ("require_validated_email",)
-        return fieldset
+            general.append("require_validated_email")
+
+        sso = ["connection_id", "organization_id", "saved_attributes",
+               "jit_creation_type", "jit_groups", "portal_link", "connection_status",
+               "auto_update", "sso_logout_method", "custom_logout_url"]
+
+        return (
+            (None, {"fields": general}),
+            ("Users this rule applies to", {"fields": ("email_regex", "lookup_attributes")}),
+            ("SSO Options", {"fields": sso}),
+            ("MFA Options", {"fields": ("totp_organization_name",)}),
+        )
 
     @admin.display(
         description='Portal Link',
@@ -60,14 +55,28 @@ class LoginRuleAdmin(admin.ModelAdmin):
     def portal_link(self, obj):
         if obj and obj.organization_id:
             try:
-                portal_link = workos_client.portal.generate_link(
-                    organization=obj.organization_id, intent="sso",
-                )
-                return format_html("<a href='{}'>Link to WorkOS Portal</a>", portal_link["link"])
-            except BadRequestException:
+                link = get_portal_link(obj)
+                return format_html("<a href='{}'>Link to WorkOS Portal</a>", link)
+            except BadRequestError:
                 return _("You cannot have a portal link unless you set an Admin Portal Redirect Link")
+            except (WorkOSError, TransportError):
+                return _("Unable to generate a portal link from WorkOS.")
         return _("Only available for SSO with organization ID set.")
 
+    @admin.display(
+        description='Connection Status',
+    )
+    def connection_status(self, obj):
+        if not obj or not (obj.connection_id or obj.organization_id):
+            return _("Only available for SSO with connection or organization ID set.")
+        try:
+            connection = get_connection_status(obj)
+        except (WorkOSError, TransportError):
+            return _("Unable to fetch connection status from WorkOS.")
+        if not connection:
+            return _("No connection configured yet.")
+        # state is a ConnectionState enum for known values, or a plain string otherwise
+        return str(getattr(connection.state, "value", connection.state))
 
 class UserLoginAdmin(admin.ModelAdmin):
     list_display = ("user", "user_email", "rule")

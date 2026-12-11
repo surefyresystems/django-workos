@@ -5,7 +5,8 @@ from django.views.generic import TemplateView
 from .forms import WorkosPasswordResetForm, WorkosSetPasswordForm
 from .views import WorkosLoginView, get_login_method, MFAVerificationView, MFAEnrollSMSView, \
     MFAEnrollTOTPView, MagicCallbackView, SSOCallbackView, MFAStartEnrollView, PingSSOCallbackView, \
-    EmailVerificationView, ResendEmailVerificationView, EmailMFAVerificationView, ResendEmailMFAVerificationView, WorkosLogoutView
+    EmailVerificationView, ResendEmailVerificationView, EmailMFAVerificationView, ResendEmailMFAVerificationView, \
+    WorkosLogoutView
 from django.contrib.auth import views as auth_views
 
 urlpatterns = [
